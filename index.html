@@ -1,3 +1,4 @@
+```html
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -397,16 +398,47 @@
     };
 
     const CITY_FALLBACK_COORDS = {
-      'roseville, mi': { lat: 42.4973, lng: -82.9371 },
-      'center line, mi': { lat: 42.4870, lng: -83.0190 },
-      'warren, mi': { lat: 42.5090, lng: -83.0740 },
-      'hazel park, mi': { lat: 42.4619, lng: -83.0977 },
-      'madison heights, mi': { lat: 42.5073, lng: -83.1034 },
-      'royal oak, mi': { lat: 42.4890, lng: -83.1450 },
-      'ferndale, mi': { lat: 42.4570, lng: -83.1270 },
-      'berkley, mi': { lat: 42.4960, lng: -83.1810 },
-      'detroit, mi': { lat: 42.4340, lng: -83.0050 }
+      'roseville': { lat: 42.4973, lng: -82.9371 },
+      'eastpointe': { lat: 42.4640, lng: -82.9620 },
+      'east detroit': { lat: 42.4640, lng: -82.9620 },
+      'saint clair shores': { lat: 42.4970, lng: -82.8888 },
+      'fraser': { lat: 42.5376, lng: -82.9467 },
+      'center line': { lat: 42.4870, lng: -83.0190 },
+      'warren': { lat: 42.5090, lng: -83.0740 },
+      'clinton township': { lat: 42.5870, lng: -82.9200 },
+      'mount clemens': { lat: 42.5980, lng: -82.8850 },
+      'harrison township': { lat: 42.5860, lng: -82.8200 },
+      'harper woods': { lat: 42.4440, lng: -82.9340 },
+      'grosse pointe woods': { lat: 42.4250, lng: -82.8980 },
+      'grosse pointe': { lat: 42.4380, lng: -82.8910 },
+      'sterling heights': { lat: 42.5560, lng: -82.9970 },
+      'hazel park': { lat: 42.4619, lng: -83.0977 },
+      'madison heights': { lat: 42.5073, lng: -83.1034 },
+      'royal oak': { lat: 42.4890, lng: -83.1450 },
+      'ferndale': { lat: 42.4570, lng: -83.1270 },
+      'berkley': { lat: 42.4960, lng: -83.1810 },
+      'oak park': { lat: 42.4640, lng: -83.1850 },
+      'clawson': { lat: 42.5360, lng: -83.1500 },
+      'troy': { lat: 42.5820, lng: -83.1120 },
+      'highland park': { lat: 42.4120, lng: -83.1010 },
+      'hamtramck': { lat: 42.4030, lng: -83.0580 },
+      'southfield': { lat: 42.4730, lng: -83.2220 },
+      'detroit': { lat: 42.4340, lng: -83.0050 }
     };
+
+    function normalizeCityKey(rawCity) {
+      return String(rawCity ?? '')
+        .toLowerCase()
+        .replace(/,\s*(mi|michigan).*$/i, '')
+        .replace(/(mi|michigan)/g, '')
+        .replace(/\./g, '')
+        .replace(/centerline/g, 'center line')
+        .replace(/st\s+/g, 'saint ')
+        .replace(/mt\s+/g, 'mount ')
+        .replace(/twp/g, 'township')
+        .replace(/\s+/g, ' ')
+        .trim();
+    }
 
     function haversineMiles(lat1, lng1, lat2, lng2) {
       const toRad = (deg) => (deg * Math.PI) / 180;
@@ -421,11 +453,51 @@
       return R * c;
     }
 
-    function getStoreMeta(store, city) {
-      const key = `${store.toLowerCase()}||${city.toLowerCase()}`;
-      if (STORE_COORDS[key]) return STORE_COORDS[key];
-      const cityKey = city.toLowerCase();
-      if (CITY_FALLBACK_COORDS[cityKey]) return { ...CITY_FALLBACK_COORDS[cityKey], address: '' };
+    function getStoreMeta(store, city, sampleItem) {
+      // 1. Direct coordinates if included in imported JSON
+      if (sampleItem && Number.isFinite(Number(sampleItem.lat)) && Number.isFinite(Number(sampleItem.lng))) {
+        return { lat: Number(sampleItem.lat), lng: Number(sampleItem.lng), address: '' };
+      }
+
+      const normStore = String(store ?? '').toLowerCase().trim();
+      const normCity = normalizeCityKey(city);
+
+      // 2. Exact match against known store coordinates
+      const exactKey = `${normStore}||${String(city ?? '').toLowerCase().trim()}`;
+      if (STORE_COORDS[exactKey]) return STORE_COORDS[exactKey];
+
+      // 3. Fuzzy match when imported store/city formatting varies (e.g. "JARS - Center Line")
+      for (const [k, meta] of Object.entries(STORE_COORDS)) {
+        const [knownStore, knownCity] = k.split('||');
+        const knownCityNorm = normalizeCityKey(knownCity);
+        const cityMatches = normCity === knownCityNorm || normStore.includes(knownCityNorm);
+        const storeMatches =
+          normStore.includes(knownStore) ||
+          knownStore.includes(normStore) ||
+          (knownStore.includes('mint') && normStore.includes('mint')) ||
+          (knownStore.includes('jars') && normStore.includes('jars')) ||
+          (knownStore.includes('house of dank') && (normStore.includes('house of dank') || normStore.includes('hod'))) ||
+          (knownStore.includes('king of budz') && normStore.includes('king of budz')) ||
+          (knownStore.includes('gazzz') && normStore.includes('gazzz')) ||
+          (knownStore.includes('rush') && normStore.includes('rush')) ||
+          (knownStore.includes('puff') && normStore.includes('puff')) ||
+          (knownStore.includes('gatsby') && normStore.includes('gatsby')) ||
+          (knownStore.includes('backpack boyz') && normStore.includes('backpack boyz'));
+        if (cityMatches && storeMatches) return meta;
+      }
+
+      // 4. Normalized city fallback
+      if (CITY_FALLBACK_COORDS[normCity]) {
+        return { ...CITY_FALLBACK_COORDS[normCity], address: '' };
+      }
+
+      // 5. Fallback if city name is embedded inside the store string (e.g. "JARS Center Line")
+      for (const [cityKey, coords] of Object.entries(CITY_FALLBACK_COORDS)) {
+        if (normCity.includes(cityKey) || normStore.includes(cityKey)) {
+          return { ...coords, address: '' };
+        }
+      }
+
       return null;
     }
 
@@ -512,7 +584,7 @@
         ? `deals for "${query}"`
         : 'the latest deals across all popular cannabis brands (vapes, disposables, flower, edibles, concentrates, and pre-rolls)';
 
-      return `Check Weedmaps and nearby dispensary menus for ${target} within a 25-mile radius of ${userLocation.label} (including Roseville, Center Line, Warren, Eastpointe, Hazel Park, Royal Oak, Madison Heights, and Detroit) as of ${dateStr} (${timeStr}).\n\nReturn ONLY a JSON array formatted so I can paste it straight back into my Dispo Deal Finder app, using these exact keys:\n[{"brand": "...", "product": "...", "store": "...", "city": "...", "deal": "...", "regular": "...", "url": "https://..."}]\n\nInclude only verified current prices/promos and direct store or Weedmaps links.`;
+      return `Check Weedmaps and nearby dispensary menus for ${target} within a 25-mile radius of ${userLocation.label} (including Roseville, Center Line, Warren, Eastpointe, Hazel Park, Royal Oak, Madison Heights, and Detroit) as of ${dateStr} (${timeStr}).\n\nReturn ONLY a JSON array formatted so I can paste it straight back into my Dispo Deal Finder app, using these exact keys:\n[{"brand": "...", "product": "...", "store": "...", "city": "City, MI", "deal": "...", "regular": "...", "url": "https://..."}]\n\nInclude only verified current prices/promos and direct store or Weedmaps links.`;
     }
 
     function openModal() {
@@ -592,7 +664,7 @@
 
       const groups = Array.from(groupedMap.values())
         .map((group) => {
-          const meta = getStoreMeta(group.store, group.city);
+          const meta = getStoreMeta(group.store, group.city, group.items[0]);
           const distanceMi = meta
             ? haversineMiles(userLocation.lat, userLocation.lng, meta.lat, meta.lng)
             : Number.POSITIVE_INFINITY;
@@ -924,7 +996,9 @@
           city: String(row.city ?? 'Roseville, MI').trim(),
           deal: String(row.deal ?? 'See menu').trim(),
           regular: row.regular ? String(row.regular).trim() : '',
-          url: safeUrl(row.url)
+          url: safeUrl(row.url),
+          lat: Number.isFinite(Number(row.lat)) ? Number(row.lat) : undefined,
+          lng: Number.isFinite(Number(row.lng)) ? Number(row.lng) : undefined
         }));
 
       if (normalized.length === 0) {
@@ -1005,3 +1079,4 @@
   </script>
 </body>
 </html>
+```
